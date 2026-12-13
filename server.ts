@@ -58,6 +58,7 @@ import {
   verifyGameSessionToken,
 } from "./services/serverSecurity";
 import { fetchAndSanitizeWebPage, fetchAndValidateFavicon } from "./services/webViewerService";
+import { getConfiguredOwnerUid, setManagedUserRole } from "./services/ownerRoleService";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -220,6 +221,47 @@ async function startServer() {
       oauthConfigured: oauthCfg.oauthConfigured,
       oauthMode: oauthCfg.mode,
     });
+  });
+
+  // Owner-only role management. Never accepts an OWNER assignment.
+  app.post("/api/admin/user-role", async (req, res) => {
+    const originCheck = verifyBrowserSameOrigin(req);
+    if (!originCheck.ok) {
+      return res.status(403).json({ ok: false, error: "Origen no permitido." });
+    }
+
+    const firebaseToken = String(req.headers["x-firebase-id-token"] || "").trim();
+    const verified = await verifyFirebaseIdToken(firebaseToken);
+    if (!verified) {
+      return res.status(401).json({ ok: false, error: "Se requiere una sesión válida de Firebase." });
+    }
+
+    const ownerUid = getConfiguredOwnerUid();
+    if (!ownerUid || verified.uid !== ownerUid) {
+      return res.status(403).json({ ok: false, error: "Solo el propietario puede administrar STAFF." });
+    }
+
+    const rateLimit = checkRateLimit("owner-role-admin", verified.uid, 20, 60_000);
+    if (!rateLimit.allowed) {
+      res.setHeader("Retry-After", String(rateLimit.retryAfterSec));
+      return res.status(429).json({ ok: false, error: "Demasiadas modificaciones de roles. Intenta más tarde." });
+    }
+
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const targetUid = typeof body.targetUid === "string" ? body.targetUid.trim() : "";
+    const role = body.role;
+    if (!targetUid || targetUid === verified.uid) {
+      return res.status(400).json({ ok: false, error: "No puedes modificar tu propio rol." });
+    }
+    if (role !== "staff" && role !== "user") {
+      return res.status(400).json({ ok: false, error: "Solo se permite asignar o retirar STAFF." });
+    }
+
+    const result = await setManagedUserRole(targetUid, role);
+    if (!result.ok) {
+      return res.status(503).json({ ok: false, error: result.error });
+    }
+    return res.status(200).json({ ok: true, uid: targetUid, role });
   });
 
   // Public Glama domain verification endpoint (must stay public for Glama connector verification)
