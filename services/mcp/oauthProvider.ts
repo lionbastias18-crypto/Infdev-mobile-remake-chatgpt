@@ -494,10 +494,9 @@ export function handleOAuthAuthorizePost(req: Request, res: Response) {
     return res.status(401).send("Invalid server access token or pairing code.");
   }
 
-  // Pairing-code users never receive mcp:admin even if requested in the form payload
-  const grantedScopes = isTokenValid
-    ? requestedScopes
-    : requestedScopes.filter((s) => s !== "mcp:admin");
+  // Shared bootstrap credentials authenticate the MCP connection, not a verified OWNER identity.
+  // Keep every Self OAuth grant non-administrative until OWNER identity is bound to Firebase UID.
+  const grantedScopes = requestedScopes.filter((s) => s !== "mcp:admin");
   const effectiveScopeStr = (grantedScopes.length > 0 ? grantedScopes : (["mcp:read"] as ToolScope[])).join(" ");
 
   pruneMaps();
@@ -508,7 +507,7 @@ export function handleOAuthAuthorizePost(req: Request, res: Response) {
     redirectUri,
     codeChallenge,
     scope: effectiveScopeStr,
-    subject: isTokenValid ? "oauth_admin_owner" : "oauth_paired_user",
+    subject: isTokenValid ? "oauth_token_client" : "oauth_paired_user",
     expiresAt: Date.now() + AUTH_CODE_TTL_MS,
   });
 
