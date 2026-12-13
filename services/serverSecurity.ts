@@ -823,7 +823,10 @@ export async function resolveMcpAuthContext(req: Request): Promise<McpAuthContex
         subject: verifiedUser.sub || verifiedUser.email || "auth0_user",
         email: verifiedUser.email,
         clientId: verifiedUser.clientId,
-        scopes: parseAuth0Scopes(verifiedUser.scope, verifiedUser.payload?.permissions),
+        // Auth0 identity is not the configured Firebase OWNER UID; never grant admin from scopes alone.
+        scopes: new Set<ToolScope>(
+          [...parseAuth0Scopes(verifiedUser.scope, verifiedUser.payload?.permissions)].filter((scope) => scope !== "mcp:admin")
+        ),
       };
     }
   }
