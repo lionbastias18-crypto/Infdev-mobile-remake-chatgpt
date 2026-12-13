@@ -787,8 +787,9 @@ export async function resolveMcpAuthContext(req: Request): Promise<McpAuthContex
     return {
       authenticated: true,
       authMethod: "bearer_token",
-      subject: "token_owner",
-      scopes: new Set<ToolScope>(ALL_MCP_SCOPES),
+      // A shared static bearer token is a connection credential, never proof of OWNER identity.
+      subject: "token_client",
+      scopes: new Set<ToolScope>(["mcp:read", "mcp:write", "mcp:external", "game:command"]),
     };
   }
 
@@ -805,7 +806,9 @@ export async function resolveMcpAuthContext(req: Request): Promise<McpAuthContex
         authMethod: "oauth_jwt",
         subject: selfUser.sub,
         clientId: selfUser.clientId,
-        scopes: selfUser.scopes,
+        // Also strips mcp:admin from already-issued refresh/access tokens.
+        // This makes the restriction effective immediately without breaking normal MCP access.
+        scopes: new Set<ToolScope>([...selfUser.scopes].filter((scope) => scope !== "mcp:admin")),
       };
     }
   }
